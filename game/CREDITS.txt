@@ -1,0 +1,7 @@
+Выстрелы (gun1, gun2, gun3, far1, far2): Yle (YleArkisto), "Tykki, laukaus / Big gun, cannon, 76 mm, single shots",
+  полевая запись 1958 года, CC BY 4.0. Обработано: слои, искажение, высота, громкость.
+  https://freesound.org/people/YleArkisto/sounds/332935/   https://creativecommons.org/licenses/by/4.0/
+  В слоях также Explosions, автор EZduzziteh, CC0  https://opengameart.org/content/explosions-4
+Заряжание (load): Battle at sea, автор Thimras, CC0  https://opengameart.org/content/battle-at-sea
+Музыка: War on Water tracks, автор yd, CC0  https://opengameart.org/content/war-on-water-tracks
+Остальные звуки созданы специально для этой игры.

@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Морской бой 3D</title>
+    <meta
+      name="claude:search"
+      content="Классический морской бой на поле 10 на 10 в кинематографичном 3D: живой океан, облака, детальные военные корабли, залпы, взрывы и тонущие суда. Расставляешь флот и стреляешь по клеткам против бота или друга за одним компьютером, есть радар, торпеды и авианалёт. Закат, шторм или ночь. Battleship board game in 3D."
+    />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="stylesheet" href="font/jost.css" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --c: #fff3dc;
+        --d: #c6cfcc;
+        --r: #ff5a30;
+        --k: #06141c;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: var(--k);
+        color: var(--c);
+        font:
+          500 17px/1.4 Jost,
+          'Century Gothic',
+          Futura,
+          system-ui,
+          sans-serif;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      canvas#view {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      :focus-visible {
+        outline: 2px solid var(--r);
+        outline-offset: 3px;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1,
+      h2 {
+        font-weight: 800;
+        line-height: 0.92;
+        letter-spacing: -0.02em;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <style>
+      .scr {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: safe center;
+        gap: 16px;
+        padding: 28px clamp(20px, 5vw, 72px);
+        overflow: auto;
+      }
+      #menu {
+        background: linear-gradient(90deg, rgba(4, 14, 20, 0.82), rgba(4, 14, 20, 0.42) 40%, transparent 62%);
+      }
+      #menu h1 {
+        font-size: clamp(60px, 9.5vw, 136px);
+      }
+      #menu.busy {
+        cursor: progress;
+      }
+      .b {
+        min-height: 54px;
+        padding: 10px 22px;
+        font-weight: 600;
+        font-size: 19px;
+        text-align: left;
+        border: 1.5px solid rgba(255, 243, 220, 0.5);
+        background: rgba(4, 14, 20, 0.45);
+      }
+      .b:hover {
+        background: rgba(255, 243, 220, 0.18);
+      }
+      .b.m {
+        background: var(--r);
+        border-color: var(--r);
+        color: #160602;
+      }
+      .b.m:hover {
+        background: #ff7550;
+      }
+      .bs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      .op {
+        display: grid;
+        gap: 2px 14px;
+        grid-template-columns: auto 1fr;
+        align-items: center;
+        font-size: 16px;
+      }
+      .op span {
+        color: var(--d);
+      }
+      .op div {
+        display: flex;
+        flex-wrap: wrap;
+      }
+      .op button {
+        min-height: 44px;
+        padding: 4px 12px;
+        color: var(--d);
+      }
+      .op [aria-pressed='true'] {
+        color: var(--c);
+        font-weight: 600;
+        box-shadow: inset 0 -3px var(--r);
+      }
+      .full {
+        background: rgba(4, 14, 20, 0.72);
+      }
+      #cur {
+        background: rgba(4, 14, 20, 0.97);
+      }
+      .full > * {
+        width: min(100%, 680px);
+        margin-inline: auto;
+      }
+      .full h2 {
+        font-size: clamp(40px, 6vw, 76px);
+      }
+      #la b {
+        font-size: clamp(24px, 4vw, 44px);
+        font-weight: 800;
+        user-select: text;
+        -webkit-user-select: text;
+      }
+      ol {
+        margin: 0 auto;
+        padding-left: 22px;
+        line-height: 1.7;
+      }
+      .op.snd {
+        grid-template-columns: 64px minmax(0, 260px);
+        justify-content: start;
+      }
+      body:has(.scr:not([hidden])) :is(#hud, #say) {
+        visibility: hidden;
+      }
+      input[type='range'] {
+        height: 44px;
+        accent-color: var(--r);
+      }
+      #pl.wait p,
+      #pl.wait .bs {
+        visibility: hidden;
+      }
+      table {
+        border-collapse: collapse;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 9px 12px 9px 0;
+        border-top: 1px solid rgba(255, 243, 220, 0.25);
+        font-weight: 500;
+      }
+      th {
+        font-weight: 600;
+      }
+      .side {
+        background: linear-gradient(90deg, rgba(4, 14, 20, 0.86), rgba(4, 14, 20, 0.5) 42%, transparent 66%);
+      }
+      #setup,
+      #mode {
+        background: linear-gradient(90deg, rgba(4, 14, 20, 0.9), rgba(4, 14, 20, 0.82) 48%, rgba(4, 14, 20, 0.1) 82%);
+      }
+      .col {
+        display: grid;
+        gap: 10px;
+        width: min(100%, 400px);
+      }
+      .big {
+        font-size: 24px;
+        min-height: 66px;
+      }
+      .two small {
+        display: block;
+        font-weight: 500;
+        font-size: 15px;
+        color: var(--d);
+      }
+      .lk {
+        align-self: start;
+        min-height: 44px;
+        padding: 0;
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 5px;
+      }
+      .nt {
+        font-size: 15px;
+        color: var(--d);
+        max-width: 60ch;
+      }
+      .nt a {
+        color: inherit;
+      }
+      #setup .op {
+        grid-template-columns: 76px minmax(0, 1fr);
+        max-width: 640px;
+      }
+      #ld {
+        position: fixed;
+        inset: 0;
+        z-index: 8;
+        background: var(--k);
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 16px;
+        text-align: center;
+      }
+      #ld div {
+        width: min(70vw, 320px);
+        height: 4px;
+        background: #17303c;
+      }
+      #ld i {
+        display: block;
+        height: 100%;
+        width: 0;
+        background: var(--r);
+      }
+      #boot {
+        position: fixed;
+        inset: 0;
+        z-index: 9;
+        background: var(--k);
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 18px;
+        text-align: center;
+        transition: opacity 1s;
+        padding: 20px;
+      }
+      #boot.off {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #boot h1 {
+        font-size: clamp(52px, 10vw, 120px);
+      }
+      #boot div {
+        width: min(70vw, 320px);
+        height: 4px;
+        background: #17303c;
+      }
+      #boot i {
+        display: block;
+        height: 100%;
+        width: 0;
+        background: var(--r);
+      }
+    </style>
+    <section class="scr side" id="menu" hidden>
+      <h1>Морской<br />бой</h1>
+      <div class="col">
+        <button class="b m big" id="playb">Играть</button><button class="b" id="optb">Настройки</button>
+      </div>
+    </section>
+    <section class="scr side" id="mode" hidden>
+      <h2>Как играем?</h2>
+      <div class="col">
+        <button class="b two" id="solo">Против бота<small>Один, три уровня сложности</small></button
+        ><button class="b two" id="duo">С одного устройства<small>Вдвоём за одним компом, по очереди</small></button
+        ><button class="b two" id="lan_">Мультиплеер<small>С другом по одному Wi-Fi</small></button>
+      </div>
+      <button class="lk" id="mb">Назад</button>
+    </section>
+    <section class="scr side" id="setup" hidden>
+      <h2 id="sth"></h2>
+      <div class="op">
+        <span>Карта</span>
+        <div id="maps"></div>
+        <span>Погода</span>
+        <div id="weas"></div>
+      </div>
+      <p id="mpt" class="nt"></p>
+      <div class="op" id="rbot">
+        <span>Бот</span>
+        <div>
+          <button data-o="lv:0">Лёгкий</button><button data-o="lv:1">Средний</button><button data-o="lv:2">Злой</button>
+        </div>
+      </div>
+      <div class="op">
+        <span>Оружие</span>
+        <div><button data-o="ars:1">С торпедами и авиацией</button><button data-o="ars:0">Только пушки</button></div>
+      </div>
+      <div class="bs"><button class="b m big" id="sgo">В бой</button></div>
+      <button class="lk" id="sb">Назад</button>
+    </section>
+    <section class="scr full" id="opts" hidden>
+      <h2>Настройки</h2>
+      <div class="op">
+        <span>Графика</span>
+        <div>
+          <button data-o="q:low">Слабый комп</button><button data-o="q:mid">Средняя</button
+          ><button data-o="q:high">Максимум</button>
+        </div>
+        <span>Залп</span>
+        <div><button data-o="cine:1">Как в кино</button><button data-o="cine:0">Быстро</button></div>
+      </div>
+      <div class="op snd">
+        <span>Музыка</span
+        ><input class="vm" id="vm1" type="range" min="0" max="1" step="0.05" aria-label="Громкость музыки" /><span
+          >Звуки</span
+        ><input class="vf" id="vf1" type="range" min="0" max="1" step="0.05" aria-label="Громкость звуков" />
+      </div>
+      <p class="nt">
+        Звук выстрелов: Yle, архив, пушка 76 мм, 1958 год,
+        <a href="https://freesound.org/people/YleArkisto/sounds/332935/">Freesound</a>,
+        <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, обработан. Музыка: yd, CC0.
+      </p>
+      <div class="bs"><button class="b m" id="ob">Готово</button></div>
+    </section>
+    <section class="scr full" id="pause" hidden>
+      <h2>Пауза</h2>
+      <div class="op">
+        <span>Кино при залпе</span>
+        <div><button data-o="cine:1">Да</button><button data-o="cine:0">Быстро</button></div>
+        <span>Графика</span>
+        <div>
+          <button data-o="q:low">Слабый комп</button><button data-o="q:mid">Средняя</button
+          ><button data-o="q:high">Максимум</button>
+        </div>
+      </div>
+      <div class="op snd">
+        <span>Музыка</span
+        ><input class="vm" id="vm2" type="range" min="0" max="1" step="0.05" aria-label="Громкость музыки" /><span
+          >Звуки</span
+        ><input class="vf" id="vf2" type="range" min="0" max="1" step="0.05" aria-label="Громкость звуков" />
+      </div>
+      <div class="bs"><button class="b m" id="res">Продолжить</button><button class="b" id="quit">В меню</button></div>
+    </section>
+    <section class="scr full" id="end" hidden>
+      <h2 id="et"></h2>
+      <p id="ep"></p>
+      <table>
+        <tbody id="es"></tbody>
+      </table>
+      <div class="bs"><button class="b m" id="again">Ещё бой</button><button class="b" id="em">В меню</button></div>
+    </section>
+    <section class="scr full" id="lan" hidden>
+      <h2>Игра по Wi-Fi</h2>
+      <p id="ls" role="status"></p>
+      <p id="la" hidden>Друг в том же Wi-Fi пусть откроет в Chrome адрес<br /><b></b></p>
+      <ol id="lh" hidden>
+        <li>Распакуй архив «Морской бой» на одном компе и запусти PLAY.bat.</li>
+        <li>Игра откроется сама, а в чёрном окне появится адрес.</li>
+        <li>Друг в том же Wi-Fi открывает этот адрес в Chrome.</li>
+        <li>Оба жмёте «Играть», потом «Мультиплеер».</li>
+      </ol>
+      <div class="bs"><button class="b" id="lx">В меню</button></div>
+    </section>
+    <section class="scr full" id="cur" hidden>
+      <h2 id="ct"></h2>
+      <p id="cp"></p>
+      <div class="bs"><button class="b m" id="cb">Это я, начать</button></div>
+    </section>
+    <style>
+      #hud {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        text-shadow: 0 1px 5px rgba(0, 0, 0, 0.75);
+      }
+      #hud button {
+        pointer-events: auto;
+      }
+      #gm > * {
+        position: absolute;
+        transition: opacity 0.35s;
+      }
+      #pz {
+        position: absolute;
+        right: 18px;
+        top: 16px;
+        width: 46px;
+        height: 46px;
+        display: grid;
+        place-items: center;
+      }
+      #tn {
+        left: 24px;
+        top: 18px;
+        font-weight: 800;
+        font-size: clamp(26px, 3vw, 40px);
+        line-height: 1;
+      }
+      #fb {
+        right: 76px;
+        top: 20px;
+        text-align: right;
+        font-size: 15px;
+      }
+      #fl {
+        display: flex;
+        gap: 7px;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        margin-top: 6px;
+        max-width: min(420px, 60vw);
+      }
+      #fl i {
+        height: 11px;
+        width: calc(var(--n) * 13px);
+        background: var(--c);
+        clip-path: polygon(0 0, 100% 0, calc(100% - 5px) 100%, 4px 100%);
+      }
+      #fl i.x {
+        background: var(--r);
+        opacity: 0.55;
+      }
+      #mb {
+        left: 24px;
+        bottom: 22px;
+        font-size: 15px;
+      }
+      #map {
+        display: block;
+        width: clamp(116px, 13vw, 172px);
+        margin-top: 4px;
+      }
+      #wp {
+        left: 50%;
+        bottom: 22px;
+        transform: translateX(-50%);
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: center;
+        gap: 8px;
+        width: max-content;
+        max-width: calc(100vw - 330px);
+      }
+      #wp button {
+        min-height: 52px;
+        padding: 6px 16px;
+        background: rgba(4, 14, 20, 0.62);
+        border: 1.5px solid rgba(255, 243, 220, 0.35);
+        font-weight: 600;
+      }
+      #wp [aria-pressed='true'] {
+        background: var(--c);
+        color: var(--k);
+        text-shadow: none;
+      }
+      #chg {
+        width: 100%;
+        text-align: center;
+        font-size: 15px;
+      }
+      .cine #tn,
+      .cine #fb,
+      .cine #mb {
+        opacity: 0;
+      }
+      #skip {
+        right: 22px;
+        bottom: 20px;
+        min-height: 44px;
+        padding: 0 10px;
+        font-size: 15px;
+      }
+      #say {
+        position: fixed;
+        left: 50%;
+        top: 15%;
+        transform: translateX(-50%);
+        font-weight: 800;
+        font-size: clamp(28px, 4vw, 56px);
+        line-height: 1;
+        text-align: center;
+        opacity: 0;
+        transition: opacity 0.25s;
+        pointer-events: none;
+        text-shadow: 0 2px 16px rgba(0, 0, 0, 0.6);
+        width: max-content;
+        max-width: 92vw;
+        text-wrap: balance;
+      }
+      #say.on {
+        opacity: 1;
+      }
+      #tag {
+        position: fixed;
+        left: 0;
+        top: 0;
+        pointer-events: none;
+        font-weight: 800;
+        font-size: 24px;
+        text-shadow: 0 1px 6px #000;
+      }
+      #pl {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 22px;
+        display: grid;
+        justify-items: center;
+        gap: 10px;
+        text-align: center;
+        padding: 0 16px;
+      }
+      #ptl {
+        font-weight: 800;
+        font-size: clamp(26px, 3.4vw, 44px);
+        line-height: 1;
+      }
+      #pl .bs {
+        justify-content: center;
+      }
+      @media (max-width: 760px) {
+        #wp {
+          bottom: 180px;
+          max-width: 94vw;
+        }
+        #fb {
+          top: 62px;
+          right: 18px;
+        }
+      }
+      #setup,
+      #mode {
+        background: linear-gradient(
+          90deg,
+          rgba(4, 14, 20, 0.93),
+          rgba(4, 14, 20, 0.86) 55%,
+          rgba(4, 14, 20, 0.15) 90%
+        ) !important;
+      }
+      #setup {
+        overflow: auto;
+      }
+      @media (max-height: 480px) {
+        #setup {
+          zoom: 0.72;
+        }
+      }
+    </style>
+    <div id="hud" hidden>
+      <div id="gm">
+        <div id="tn"></div>
+        <div id="fb">
+          Флот противника
+          <div id="fl"></div>
+        </div>
+        <div id="mb">Твоё поле<canvas id="map" width="160" height="160"></canvas></div>
+        <div id="wp">
+          <span id="chg"></span><button data-w="gun">Залп</button><button data-w="radar">Радар 2</button
+          ><button data-w="torp">Торпеда 3</button><button data-w="air">Авианалёт 4</button>
+        </div>
+        <button id="skip">Быстрее</button>
+      </div>
+      <div id="pl">
+        <div id="ptl"></div>
+        <p>Тяни корабль, чтобы двигать. Кликни, чтобы повернуть.</p>
+        <div class="bs"><button class="b" id="rnd">Перемешать</button><button class="b m" id="go">В бой</button></div>
+      </div>
+      <button id="pz" aria-label="Пауза">
+        <svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor">
+          <path d="M5 3h4v16H5zM13 3h4v16h-4z" />
+        </svg>
+      </button>
+    </div>
+    <div id="say" role="status"></div>
+    <div id="tag" hidden></div>
+    <div id="ld" hidden>
+      <h2 id="ldt"></h2>
+      <div><i id="ldb"></i></div>
+    </div>
+    <div id="boot">
+      <h1>Морской бой</h1>
+      <div><i id="bar"></i></div>
+      <p id="bt" role="status">Загружаю</p>
+    </div>
+    <script type="importmap">
+      { "imports": { "three": "./lib/build/three.module.js", "three/addons/": "./lib/examples/jsm/" } }
+    </script>
+    <script type="module" src="js/main.js"></script>
+  </body>
+</html>
