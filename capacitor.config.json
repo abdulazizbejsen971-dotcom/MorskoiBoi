@@ -1,0 +1,6 @@
+{
+  "appId": "kz.aziz.morskoiboi",
+  "appName": "Морской бой",
+  "webDir": "game",
+  "android": { "backgroundColor": "#040e14", "allowMixedContent": false }
+}

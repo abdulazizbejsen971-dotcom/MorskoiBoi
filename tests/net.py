@@ -1,5 +1,6 @@
 """Проверка мультиплеера: два сервера как на двух компах, поиск игры, вход из списка, бой до конца, сверка досок.
-Только Windows. python tests/net.py [папка для снимков экрана]"""
+Только Windows. python tests/net.py [папка для снимков экрана]
+NODE=1: второй сервер из desktop/server.js, проверяет exe против PLAY.bat"""
 import asyncio, os, re, socket, subprocess, sys, json, urllib.request
 from playwright.async_api import async_playwright
 
@@ -8,8 +9,8 @@ SHOTS = sys.argv[1] if len(sys.argv) > 1 else None
 PS = r"""$c=[IO.File]::ReadAllText((Join-Path $env:SEA 'server.cs'),[Text.Encoding]::UTF8);Add-Type -TypeDefinition $c -Language CSharp;
 $p=[SeaServer]::Start((Join-Path $env:SEA 'game'),8080);[Console]::Out.WriteLine("PORT $p");while($true){Start-Sleep 60}"""
 
-def server():
-    p = subprocess.Popen(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', PS], env={**os.environ, 'SEA': ROOT},
+def server(node=False):
+    p = subprocess.Popen(['node', os.path.join(ROOT, 'desktop', 'server.js')] if node else ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', PS], env={**os.environ, 'SEA': ROOT},
                          stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
     for l in p.stdout:
         m = re.search(rb'PORT (\d+)', l)
@@ -40,7 +41,7 @@ def ok(name, v):
 
 async def main():
     loop = asyncio.get_running_loop()
-    (sa, pa), (sb, pb) = await asyncio.gather(loop.run_in_executor(None, server), loop.run_in_executor(None, server))
+    (sa, pa), (sb, pb) = await asyncio.gather(loop.run_in_executor(None, server), loop.run_in_executor(None, server, bool(os.environ.get('NODE'))))
     try:
         async with async_playwright() as p:
             br = await p.chromium.launch(channel='chromium', args=['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'])

@@ -2,7 +2,7 @@
 const $ = (i) => document.getElementById(i);
 const WARM = 3, // секунд прогрева перед записью
   REC = 8; // секунд записи на сцену
-const QN = { low: 'Слабый комп', mid: 'Средняя', high: 'Максимум' };
+const QN = { low: 'Низкая', mid: 'Средняя', high: 'Максимум' };
 let H, // доступ к игре из main.js
   gl,
   ext,

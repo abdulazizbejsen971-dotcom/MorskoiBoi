@@ -10,6 +10,7 @@ import { init as initAudio, snd, mute, preload, music, vol, setVol } from './aud
 import { Net } from './net.js';
 import { World, MAPS } from './maps.js';
 import { Perf } from './perf.js';
+import { APP, buzz, exit, onBack } from './platform.js';
 const $ = (i) => document.getElementById(i),
   R = (a = 1, b = 0) => b + Math.random() * (a - b),
   any = (a) => a[(Math.random() * a.length) | 0],
@@ -32,7 +33,7 @@ const mem = {
   },
 };
 const opt = {
-  q: mem.get('q', 'mid'),
+  q: mem.get('q', APP === 'android' ? 'low' : 'mid'),
   w: mem.get('w2', 'rnd'),
   map: mem.get('map', 'rnd'),
   lv: mem.get('lv', 1),
@@ -213,9 +214,9 @@ async function boot() {
       frame(Math.min(0.05, raw));
       Perf.end();
     }
-    if (raw < 0.25 && !document.hidden && !Perf.locked) {
+    if (raw < 0.25 && !document.hidden && !Perf.locked && $('ld').hidden) {
       slow = lerp(slow || 0.016, raw, 0.03);
-      if (slow > 0.031 && scale > 0.5) {
+      if (slow > 0.031 && scale > 0.72) {
         scale *= 0.87;
         slow = 0.018;
         size();
@@ -817,6 +818,7 @@ function impact(p, x, y, res) {
     s.m.ms.burn.value[s.fires.length - 1].set(l.x, l.y, l.z, s.n === 1 ? 3.4 : R(7, 5.4));
     fx.boom(P.x, P.y + 1, P.z, s.n === 1 ? 0.85 : 1.15);
     snd(f === (g.view || 0) && !g.two ? 'hitme' : 'boom');
+    buzz(f === 0 && !g.two ? [70, 40, 160] : 45);
     s.kick = R(0.35, 0.2) * (Math.random() < 0.5 ? -1 : 1);
     C.sh = 1.5;
     if (res.r === 'sunk') {
@@ -1272,10 +1274,8 @@ async function volley(p, x, y, sid) {
         C.p.copy(c0).add(V(0, Math.sin(t * 2) * 0.5, 0));
         C.l.copy(mix(mix(l0, q, smooth(0.06, 0.3, t)), V(tg.x, 5, tg.z), smooth(0.86, 1, t)));
         C.f = lerp(lerp(15, 34, smooth(0.12, 0.5, t)), 58, smooth(0.6, 1, t));
-        shells.forEach((q) => q.scale.setScalar(lerp(3.2, 1, smooth(0.55, 0.95, t))));
         C.sh = Math.max(C.sh, smooth(0.8, 1, t) * 0.12);
       });
-      shells.forEach((q) => q.scale.setScalar(1));
       finish();
       go(
         c0
@@ -1583,6 +1583,12 @@ async function start(two, lan) {
     if (!net.peer) return;
   } else await travel(pickKey('map', MAPS), pickKey('w', WEATHER));
   const sid = ++sess;
+  // новый бой: возвращаем чёткость, если раньше её пришлось снизить
+  slow = 0.016;
+  if (scale < 1) {
+    scale = 1;
+    size();
+  }
   timers = [];
   ff = ts = 1;
   dip = 0;
@@ -1923,7 +1929,7 @@ cv.addEventListener('pointerdown', (e) => {
     setW('gun');
     return;
   }
-  if (e.pointerType === 'mouse') fire(e);
+  if (e.pointerType === 'mouse') fire(pick(e, 1 - g.cur));
 });
 cv.addEventListener('pointermove', (e) => {
   mx = (e.clientX / innerWidth) * 2 - 1;
@@ -1963,7 +1969,16 @@ cv.addEventListener('pointerup', (e) => {
     recheck();
     return;
   }
-  if (e.pointerType !== 'mouse' && g?.wantInput && g.phase === 'play') fire(e);
+  // пальцем: сначала выбираем клетку, потом «Огонь» или ещё раз по той же клетке
+  if (e.pointerType !== 'mouse' && g?.wantInput && g.phase === 'play') {
+    const c = pick(e, 1 - g.cur);
+    if (!c?.in) setAim(null);
+    else if (aim && aim.x === c.x && aim.y === c.y) fire(c);
+    else {
+      setAim(c);
+      snd('pick');
+    }
+  }
 });
 addEventListener('contextmenu', (e) => e.preventDefault());
 function area(c) {
@@ -2000,10 +2015,14 @@ function hover(e) {
     paint(area(c).map((q) => [f, q[0], q[1], g.wpn === 'gun' ? 1 : 0.6]));
   }
 }
-function fire(e) {
-  const f = 1 - g.cur,
-    c = pick(e, f);
-  if (!c?.in || !inputR) return;
+let aim = null;
+function setAim(c) {
+  aim = c;
+  $('fire').hidden = !c;
+}
+function fire(c) {
+  if (!c?.in || !inputR || !g?.wantInput) return;
+  const f = 1 - g.cur;
   const b = g.b[f];
   if (g.wpn === 'gun' && b.shot[c.y * 10 + c.x]) {
     snd('no');
@@ -2015,6 +2034,7 @@ function fire(e) {
     say('Тут уже всё проверено', 1);
     return;
   }
+  setAim(null);
   $('tag').hidden = true;
   hov = null;
   snd('click');
@@ -2024,6 +2044,8 @@ function setW(w) {
   if (!g?.wantInput || g.phase !== 'play' || g.ch[g.cur] < COST[w]) return;
   g.wpn = w;
   hov = null;
+  setAim(null);
+  $('tag').hidden = true;
   snd('click');
   hud();
   paint();
@@ -2141,7 +2163,7 @@ function curtain(p, t) {
   const v = g.view;
   g.view = -1;
   visible();
-  $('ct').textContent = `Мышь у игрока ${p + 1}`;
+  $('ct').textContent = `Ход игрока ${p + 1}`;
   $('cp').textContent = t;
   return new Promise(
     (r) =>
@@ -2262,6 +2284,8 @@ function toMenu() {
   fleets.flat().forEach(mend);
   ff = 1;
   inputR = null;
+  setAim(null);
+  $('tag').hidden = true;
   g = null;
   fx.p = [];
   const m = { f: 0 };
@@ -2332,6 +2356,23 @@ const setup = (k) => {
   sync();
   show('setup');
 };
+on('fire', () => fire(aim));
+$('exit').hidden = APP !== 'pc';
+on('exit', exit);
+// Кнопка «Назад» на Android. false: мы в главном меню, приложение можно свернуть
+onBack(() => {
+  if (!ready || Perf.locked) return true;
+  const id = ['mode', 'setup', 'opts', 'pause', 'end', 'cur', 'lan'].find((s) => !$(s).hidden);
+  if (id) $({ mode: 'mb', setup: 'sb', opts: 'ob', pause: 'res', end: 'em', lan: 'lx' }[id])?.click();
+  else if (g) pause();
+  else return false;
+  return true;
+});
+// видеокарта сбросила картинку (часто после сворачивания): загружаемся заново
+$('view').addEventListener('webglcontextlost', () => {
+  const re = () => location.reload();
+  document.hidden ? document.addEventListener('visibilitychange', re, { once: true }) : re();
+});
 on('playb', () => show('mode'));
 on('optb', () => show('opts'));
 on('mb', () => show('menu'));

@@ -442,7 +442,7 @@ export class World {
         vertexShader:
           'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
         fragmentShader:
-          'varying vec3 p;uniform float k;void main(){float z=p.z/360.;gl_FragColor=vec4(vec3(1.,.86,.55)*k*pow(1.-z,2.2)*.16,1.);}',
+          'varying vec3 p;uniform float k;void main(){float z=clamp(p.z/360.,0.,1.);gl_FragColor=vec4(vec3(1.,.86,.55)*k*pow(1.-z,2.2)*.16,1.);}',
       }),
     );
     m.position.set(x, y + 31, z);

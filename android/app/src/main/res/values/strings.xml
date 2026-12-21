@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Морской бой</string>
+    <string name="title_activity_main">Морской бой</string>
+    <string name="package_name">kz.aziz.morskoiboi</string>
+    <string name="custom_url_scheme">kz.aziz.morskoiboi</string>
+</resources>

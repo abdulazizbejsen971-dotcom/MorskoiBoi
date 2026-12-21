@@ -7,7 +7,7 @@
       name="claude:search"
       content="Классический морской бой на поле 10 на 10 в кинематографичном 3D: живой океан, облака, детальные военные корабли, залпы, взрывы и тонущие суда. Расставляешь флот и стреляешь по клеткам против бота или друга за одним компьютером, есть радар, торпеды и авианалёт. Закат, шторм или ночь. Battleship board game in 3D."
     />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <link rel="stylesheet" href="font/jost.css" />
     <style>
       :root {
@@ -306,14 +306,15 @@
     <section class="scr side" id="menu" hidden>
       <h1>Морской<br />бой</h1>
       <div class="col">
-        <button class="b m big" id="playb">Играть</button><button class="b" id="optb">Настройки</button>
+        <button class="b m big" id="playb">Играть</button><button class="b" id="optb">Настройки</button
+        ><button class="b" id="exit" hidden>Выход</button>
       </div>
     </section>
     <section class="scr side" id="mode" hidden>
       <h2>Как играем?</h2>
       <div class="col">
         <button class="b two" id="solo">Против бота<small>Один, три уровня сложности</small></button
-        ><button class="b two" id="duo">С одного устройства<small>Вдвоём за одним компом, по очереди</small></button
+        ><button class="b two" id="duo">С одного устройства<small>Вдвоём, по очереди</small></button
         ><button class="b two" id="lan_">Мультиплеер<small>С другом по одному Wi-Fi</small></button>
       </div>
       <button class="lk" id="mb">Назад</button>
@@ -345,7 +346,7 @@
       <div class="op">
         <span>Графика</span>
         <div>
-          <button data-o="q:low">Слабый комп</button><button data-o="q:mid">Средняя</button
+          <button data-o="q:low">Низкая</button><button data-o="q:mid">Средняя</button
           ><button data-o="q:high">Максимум</button>
         </div>
         <span>Залп</span>
@@ -373,7 +374,7 @@
         <div><button data-o="cine:1">Да</button><button data-o="cine:0">Быстро</button></div>
         <span>Графика</span>
         <div>
-          <button data-o="q:low">Слабый комп</button><button data-o="q:mid">Средняя</button
+          <button data-o="q:low">Низкая</button><button data-o="q:mid">Средняя</button
           ><button data-o="q:high">Максимум</button>
         </div>
       </div>
@@ -399,7 +400,7 @@
       <div class="bs"><button class="b m" id="lc">Создать игру</button></div>
       <p id="lj">Войти в игру</p>
       <div class="col" id="lg" aria-live="polite"></div>
-      <p id="la" hidden>Друг увидит её в своём списке. С телефона открой в Chrome адрес<br /><b></b></p>
+      <p id="la" hidden>Друг увидит её в своём списке. Без приложения можно открыть в браузере адрес<br /><b></b></p>
       <ol id="lh" hidden>
         <li>Запустите PLAY.bat на обоих компах в одном Wi-Fi.</li>
         <li>Один жмёт «Создать игру».</li>
@@ -517,6 +518,15 @@
         padding: 0 10px;
         font-size: 15px;
       }
+      #fire {
+        position: absolute;
+        right: 22px;
+        bottom: 22px;
+        min-width: 104px;
+        min-height: 64px;
+        text-align: center;
+        pointer-events: auto;
+      }
       #say {
         position: fixed;
         left: 50%;
@@ -605,11 +615,12 @@
           <span id="chg"></span><button data-w="gun">Залп</button><button data-w="radar">Радар 2</button
           ><button data-w="torp">Торпеда 3</button><button data-w="air">Авианалёт 4</button>
         </div>
+        <button class="b m" id="fire" hidden>Огонь</button>
         <button id="skip">Быстрее</button>
       </div>
       <div id="pl">
         <div id="ptl"></div>
-        <p>Тяни корабль, чтобы двигать. Кликни, чтобы повернуть.</p>
+        <p>Тяни корабль, чтобы двигать. Нажми, чтобы повернуть.</p>
         <div class="bs"><button class="b" id="rnd">Перемешать</button><button class="b m" id="go">В бой</button></div>
       </div>
       <button id="pz" aria-label="Пауза">
@@ -630,6 +641,23 @@
       <p id="bt" role="status">Загружаю</p>
     </div>
     <style>
+      @media (max-height: 480px) {
+        /* телефон: расстановка сбоку, чтобы не закрывать поле */
+        #pl {
+          left: auto;
+          right: 0;
+          width: 212px;
+          font-size: 15px;
+        }
+        #pl .bs {
+          flex-direction: column;
+          align-self: stretch;
+          justify-self: stretch;
+        }
+        #pl .b {
+          text-align: center;
+        }
+      }
       #fps {
         position: fixed;
         z-index: 11;

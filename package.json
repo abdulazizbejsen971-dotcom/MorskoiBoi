@@ -1,0 +1,53 @@
+{
+  "name": "morskoi-boi",
+  "productName": "Морской бой",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Морской бой 3D",
+  "author": "Aziz",
+  "main": "desktop/main.js",
+  "scripts": {
+    "start": "electron .",
+    "exe": "electron-builder --win",
+    "apk": "powershell -ExecutionPolicy Bypass -File build-apk.ps1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.10",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "@capacitor/android": "^7.6.10",
+    "@capacitor/core": "^7.6.10"
+  },
+  "build": {
+    "appId": "kz.aziz.morskoiboi",
+    "productName": "Морской бой",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "desktop/**",
+      "game/**",
+      "package.json"
+    ],
+    "electronLanguages": [
+      "ru",
+      "en-US"
+    ],
+    "win": {
+      "icon": "desktop/icon.png",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "artifactName": "MorskoiBoi-Setup.${ext}",
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "Морской бой"
+    },
+    "portable": {
+      "artifactName": "MorskoiBoi-Portable.${ext}"
+    }
+  }
+}
