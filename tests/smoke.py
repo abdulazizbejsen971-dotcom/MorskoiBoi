@@ -8,6 +8,7 @@ from playwright.async_api import async_playwright
 GAME = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'game')
 class H(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
+http.server.ThreadingHTTPServer.request_queue_size = 128  # иначе при двух тестах сразу часть файлов не грузится
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(H, directory=GAME))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
