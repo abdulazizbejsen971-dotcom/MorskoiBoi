@@ -6,6 +6,15 @@ export class Net {
     this.peer = false;
     this.on = () => {};
   }
+  // Игры, которые сейчас ждут второго игрока. null: сервера нет
+  static async games() {
+    try {
+      const j = await (await fetch('/games')).json();
+      return Array.isArray(j) ? j : null;
+    } catch {
+      return null;
+    }
+  }
   static async info() {
     if (!/^http:$/.test(location.protocol)) return null;
     try {
@@ -19,9 +28,10 @@ export class Net {
       return null;
     }
   }
-  open() {
+  // args: { map, w } создать игру, { join } войти. host пустой: игра на этом же сервере
+  open(args, host) {
     this.close();
-    const s = (this.s = new WebSocket(`ws://${location.host}/ws`));
+    const s = (this.s = new WebSocket(`ws://${host || location.host}/ws?${new URLSearchParams(args)}`));
     s.onmessage = (e) => {
       if (s !== this.s) return;
       let m;

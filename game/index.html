@@ -350,6 +350,8 @@
         </div>
         <span>Залп</span>
         <div><button data-o="cine:1">Как в кино</button><button data-o="cine:0">Быстро</button></div>
+        <span>Счётчик FPS</span>
+        <div><button data-o="fps:1">Показать</button><button data-o="fps:0">Скрыть</button></div>
       </div>
       <div class="op snd">
         <span>Музыка</span
@@ -362,7 +364,7 @@
         <a href="https://freesound.org/people/YleArkisto/sounds/332935/">Freesound</a>,
         <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, обработан. Музыка: yd, CC0.
       </p>
-      <div class="bs"><button class="b m" id="ob">Готово</button></div>
+      <div class="bs"><button class="b m" id="ob">Готово</button><button class="b" id="bn">Замер, 1 минута</button></div>
     </section>
     <section class="scr full" id="pause" hidden>
       <h2>Пауза</h2>
@@ -392,14 +394,16 @@
       <div class="bs"><button class="b m" id="again">Ещё бой</button><button class="b" id="em">В меню</button></div>
     </section>
     <section class="scr full" id="lan" hidden>
-      <h2>Игра по Wi-Fi</h2>
+      <h2>Мультиплеер</h2>
       <p id="ls" role="status"></p>
-      <p id="la" hidden>Друг в том же Wi-Fi пусть откроет в Chrome адрес<br /><b></b></p>
+      <div class="bs"><button class="b m" id="lc">Создать игру</button></div>
+      <p id="lj">Войти в игру</p>
+      <div class="col" id="lg" aria-live="polite"></div>
+      <p id="la" hidden>Друг увидит её в своём списке. С телефона открой в Chrome адрес<br /><b></b></p>
       <ol id="lh" hidden>
-        <li>Распакуй архив «Морской бой» на одном компе и запусти PLAY.bat.</li>
-        <li>Игра откроется сама, а в чёрном окне появится адрес.</li>
-        <li>Друг в том же Wi-Fi открывает этот адрес в Chrome.</li>
-        <li>Оба жмёте «Играть», потом «Мультиплеер».</li>
+        <li>Запустите PLAY.bat на обоих компах в одном Wi-Fi.</li>
+        <li>Один жмёт «Создать игру».</li>
+        <li>Второй видит её в списке и заходит.</li>
       </ol>
       <div class="bs"><button class="b" id="lx">В меню</button></div>
     </section>
@@ -625,6 +629,53 @@
       <div><i id="bar"></i></div>
       <p id="bt" role="status">Загружаю</p>
     </div>
+    <style>
+      #fps {
+        position: fixed;
+        z-index: 11;
+        top: 6px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 4px 10px;
+        font: 500 13px/1.35 Jost, sans-serif;
+        font-variant-numeric: tabular-nums;
+        white-space: pre;
+        color: #fff3dc;
+        background: rgba(4, 14, 20, 0.72);
+        pointer-events: none;
+      }
+      #pm {
+        z-index: 10;
+        justify-content: flex-start;
+        gap: 10px;
+      }
+      #pt {
+        font-size: 22px;
+        font-weight: 600;
+      }
+      #pr {
+        margin-block: 0;
+        font: 500 15px/1.35 Jost, sans-serif;
+        white-space: pre-wrap;
+        user-select: text;
+        -webkit-user-select: text;
+      }
+      #pm.full {
+        background: rgba(4, 14, 20, 0.92);
+      }
+      #lg {
+        width: min(100%, 680px);
+      }
+    </style>
+    <section class="scr" id="pm" hidden>
+      <p id="pt" role="status"></p>
+      <pre id="pr" hidden></pre>
+      <div class="bs"><button class="b" id="px">Отмена</button></div>
+      <div class="bs" id="pe" hidden>
+        <button class="b m" id="pc">Скопировать</button><button class="b" id="pk">В меню</button>
+      </div>
+    </section>
+    <div id="fps" hidden></div>
     <script type="importmap">
       { "imports": { "three": "./lib/build/three.module.js", "three/addons/": "./lib/examples/jsm/" } }
     </script>

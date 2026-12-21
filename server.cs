@@ -8,20 +8,27 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 
-// Раздаёт папку game по локальной сети и передаёт ходы между двумя игроками.
+// Раздаёт папку game по локальной сети, находит игры на других компах и передаёт ходы между двумя игроками.
 // Наружу ничего не отправляет, читает только файлы из папки game.
 public class SeaServer
 {
     static string root;
     static int port;
     static readonly object gate = new object();
-    static readonly Peer[] slots = new Peer[2];
+    static readonly List<Room> rooms = new List<Room>();
+    const int FindPort = 41808; // UDP, поиск игр в сети
+    static readonly string uid = Guid.NewGuid().ToString("N").Substring(0, 12);
+    static readonly object scanGate = new object();
+    static readonly Dictionary<string, Found> found = new Dictionary<string, Found>();
+    static DateTime scanned = DateTime.MinValue;
     static readonly Dictionary<string, string> types = new Dictionary<string, string>
     {
         {".html","text/html; charset=utf-8"},{".js","text/javascript; charset=utf-8"},{".css","text/css; charset=utf-8"},
         {".mp3","audio/mpeg"},{".woff2","font/woff2"},{".txt","text/plain; charset=utf-8"}
     };
 
+    class Room { public string Id, Name, Map, W; public bool Started; public readonly Peer[] P = new Peer[2]; }
+    class Found { public string Host, Id, Name, Map, W; public DateTime Seen; }
     class Peer { public NetworkStream S; public int N; public readonly object L = new object(); }
 
     public static int Start(string folder, int first)
@@ -48,7 +55,148 @@ public class SeaServer
             }
         });
         t.IsBackground = true; t.Start();
+        Thread a = new Thread(Answer); a.IsBackground = true; a.Start();
         return port;
+    }
+
+    // ---------- Поиск игр в сети ----------
+    static string Clean(string v, int max)
+    {
+        StringBuilder b = new StringBuilder();
+        foreach (char ch in v ?? "") if (b.Length < max && (char.IsLetterOrDigit(ch) || ch == '-' || ch == '_' || ch == ' ')) b.Append(ch);
+        return b.ToString();
+    }
+
+    static List<Room> Open()
+    {
+        lock (gate) return rooms.FindAll(delegate(Room x) { return !x.Started && x.P[0] != null; });
+    }
+
+    // Другой комп спросил, есть ли игры: отвечаем только ему
+    static void Answer()
+    {
+        while (true)
+        {
+            try
+            {
+                using (Socket u = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp))
+                {
+                    u.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                    u.Bind(new IPEndPoint(IPAddress.Any, FindPort));
+                    byte[] buf = new byte[512];
+                    while (true)
+                    {
+                        EndPoint from = new IPEndPoint(IPAddress.Any, 0);
+                        int n;
+                        try { n = u.ReceiveFrom(buf, ref from); } catch (SocketException) { Thread.Sleep(20); continue; }
+                        string m = Encoding.UTF8.GetString(buf, 0, n);
+                        if (!m.StartsWith("SEA?|") || m == "SEA?|" + uid) continue;
+                        foreach (Room x in Open())
+                        {
+                            byte[] d = Encoding.UTF8.GetBytes("SEA!|" + uid + "|" + port + "|" + x.Id + "|" + x.Map + "|" + x.W + "|" + x.Name);
+                            try { u.SendTo(d, from); } catch (SocketException) { }
+                        }
+                    }
+                }
+            }
+            catch (Exception) { Thread.Sleep(2000); }
+        }
+    }
+
+    static void Scan()
+    {
+        lock (scanGate)
+        {
+            if ((DateTime.UtcNow - scanned).TotalMilliseconds < 700) return;
+            List<Socket> all = new List<Socket>();
+            byte[] ask = Encoding.UTF8.GetBytes("SEA?|" + uid);
+            try
+            {
+                foreach (NetworkInterface n in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (n.OperationalStatus != OperationalStatus.Up || n.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                    foreach (UnicastIPAddressInformation a in n.GetIPProperties().UnicastAddresses)
+                    {
+                        if (a.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                        Socket u = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+                        all.Add(u);
+                        try
+                        {
+                            u.EnableBroadcast = true;
+                            u.Bind(new IPEndPoint(a.Address, 0));
+                            byte[] ip = a.Address.GetAddressBytes(), mask = a.IPv4Mask.GetAddressBytes();
+                            for (int i = 0; i < 4; i++) ip[i] |= (byte)~mask[i];
+                            u.SendTo(ask, new IPEndPoint(IPAddress.Broadcast, FindPort));
+                            u.SendTo(ask, new IPEndPoint(new IPAddress(ip), FindPort));
+                        }
+                        catch (SocketException) { }
+                    }
+                }
+                byte[] buf = new byte[512];
+                DateTime end = DateTime.UtcNow.AddMilliseconds(400);
+                while (DateTime.UtcNow < end)
+                {
+                    bool any = false;
+                    foreach (Socket u in all)
+                    {
+                        try
+                        {
+                            if (!u.IsBound || u.Available == 0) continue;
+                            EndPoint from = new IPEndPoint(IPAddress.Any, 0);
+                            int k = u.ReceiveFrom(buf, ref from);
+                            any = true;
+                            string[] f = Encoding.UTF8.GetString(buf, 0, k).Split('|');
+                            int p;
+                            if (f.Length != 7 || f[0] != "SEA!" || f[1] == uid || !int.TryParse(f[2], out p) || p < 8080 || p > 8089) continue;
+                            Found z = new Found();
+                            z.Host = ((IPEndPoint)from).Address + ":" + p;
+                            z.Id = Clean(f[3], 16); z.Map = Clean(f[4], 12); z.W = Clean(f[5], 12); z.Name = Clean(f[6], 32); z.Seen = DateTime.UtcNow;
+                            string key = Clean(f[1], 16) + z.Id;
+                            if (found.Count < 50 || found.ContainsKey(key)) found[key] = z;
+                        }
+                        catch (SocketException) { }
+                    }
+                    if (!any) Thread.Sleep(15);
+                }
+            }
+            finally { foreach (Socket u in all) u.Close(); }
+            foreach (string key in new List<string>(found.Keys))
+                if ((DateTime.UtcNow - found[key].Seen).TotalSeconds > 2.5) found.Remove(key);
+            scanned = DateTime.UtcNow;
+        }
+    }
+
+    static string Item(string host, string id, string name, string map, string w)
+    {
+        return "{\"host\":\"" + host + "\",\"id\":\"" + id + "\",\"name\":\"" + name + "\",\"map\":\"" + map + "\",\"w\":\"" + w + "\"}";
+    }
+
+    // Чужие компы показываем только тому, кто сидит за этим компом: остальным их сервер откажет по Origin
+    static string Games(bool local)
+    {
+        List<string> o = new List<string>();
+        foreach (Room x in Open()) o.Add(Item("", x.Id, x.Name, x.Map, x.W));
+        if (local)
+        {
+            Scan();
+            lock (scanGate) foreach (Found z in found.Values) o.Add(Item(z.Host, z.Id, z.Name, z.Map, z.W));
+        }
+        return "[" + string.Join(",", o.ToArray()) + "]";
+    }
+
+    static string Arg(string url, string name)
+    {
+        int i = url.IndexOf('?');
+        if (i >= 0) foreach (string p in url.Substring(i + 1).Split('&')) if (p.StartsWith(name + "=")) return Clean(Uri.UnescapeDataString(p.Substring(name.Length + 1)), 16);
+        return "";
+    }
+
+    // Своя страница или игра, запущенная на другом компе через PLAY.bat
+    static bool GoodOrigin(string origin, string host)
+    {
+        if (origin == "http://" + host) return true;
+        for (int p = 8080; p < 8090; p++) if (origin == "http://localhost:" + p || origin == "http://127.0.0.1:" + p) return true;
+        return false;
     }
 
     public static string[] Addresses()
@@ -92,10 +240,15 @@ public class SeaServer
             Dictionary<string, string> h = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 1; i < lines.Length; i++) { int k = lines[i].IndexOf(':'); if (k > 0) h[lines[i].Substring(0, k).Trim()] = lines[i].Substring(k + 1).Trim(); }
             string path = Uri.UnescapeDataString(q[1].Split('?')[0]);
-            if (path == "/ws") { Socket(s, c, h); return; }
+            if (path == "/ws") { Play(s, c, h, q[1]); return; }
             if (path == "/info")
             {
                 Send(s, "200 OK", "application/json", Encoding.UTF8.GetBytes("{\"game\":\"sea\",\"urls\":[\"" + string.Join("\",\"", Addresses()) + "\"]}"));
+                return;
+            }
+            if (path == "/games")
+            {
+                Send(s, "200 OK", "application/json", Encoding.UTF8.GetBytes(Games(IPAddress.IsLoopback(((IPEndPoint)c.Client.RemoteEndPoint).Address))));
                 return;
             }
             if (path == "/") path = "/index.html";
@@ -116,21 +269,42 @@ public class SeaServer
         s.Write(head, 0, head.Length); s.Write(body, 0, body.Length); s.Flush();
     }
 
-    static void Socket(NetworkStream s, TcpClient c, Dictionary<string, string> h)
+    static void Play(NetworkStream s, TcpClient c, Dictionary<string, string> h, string url)
     {
         string key, host, origin;
         // чужой сайт, открытый в браузере, подключиться не сможет
-        if (!h.TryGetValue("Sec-WebSocket-Key", out key) || !h.TryGetValue("Host", out host) || !h.TryGetValue("Origin", out origin) || origin != "http://" + host)
+        if (!h.TryGetValue("Sec-WebSocket-Key", out key) || !h.TryGetValue("Host", out host) || !h.TryGetValue("Origin", out origin) || !GoodOrigin(origin, host))
         { Send(s, "403 Forbidden", "text/plain", new byte[0]); return; }
         string acc;
         using (SHA1 sha = SHA1.Create()) acc = Convert.ToBase64String(sha.ComputeHash(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
         byte[] r = Encoding.ASCII.GetBytes("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + acc + "\r\n\r\n");
         s.Write(r, 0, r.Length);
         Peer me = new Peer(); me.S = s; me.N = -1;
-        Peer other = null;
-        lock (gate) { for (int i = 0; i < 2; i++) if (slots[i] == null) { me.N = i; slots[i] = me; other = slots[1 - i]; break; } }
+        Peer other = null; Room room = null;
+        string join = Arg(url, "join");
+        lock (gate)
+        {
+            if (join == "")
+            {
+                if (rooms.Count < 16)
+                {
+                    string ua; h.TryGetValue("User-Agent", out ua); ua = ua ?? "";
+                    room = new Room();
+                    room.Id = Guid.NewGuid().ToString("N").Substring(0, 8);
+                    room.Map = Arg(url, "map"); room.W = Arg(url, "w");
+                    room.Name = IPAddress.IsLoopback(((IPEndPoint)c.Client.RemoteEndPoint).Address) ? Clean(Environment.MachineName, 32)
+                        : ua.Contains("Android") || ua.Contains("iPhone") ? "Телефон" : "Компьютер";
+                    me.N = 0; room.P[0] = me; rooms.Add(room);
+                }
+            }
+            else
+            {
+                room = rooms.Find(delegate(Room x) { return x.Id == join && !x.Started && x.P[0] != null; });
+                if (room != null) { me.N = 1; room.P[1] = me; room.Started = true; other = room.P[0]; }
+            }
+        }
         if (me.N < 0) { Text(me, "{\"t\":\"full\"}"); Thread.Sleep(300); return; }
-        Console.WriteLine("  Игрок " + (me.N + 1) + " подключился");
+        Console.WriteLine(me.N == 0 ? "  Игра создана" : "  Второй игрок вошёл");
         c.ReceiveTimeout = 45000;
         Timer ping = new Timer(delegate(object o) { Frame(me, 9, new byte[0]); }, null, 15000, 15000);
         try
@@ -151,7 +325,7 @@ public class SeaServer
                 if (op == 10) continue;
                 byte[] j = new byte[acc2.Length + d.Length]; acc2.CopyTo(j, 0); d.CopyTo(j, acc2.Length); acc2 = j;
                 if ((a & 128) == 0) continue;
-                Peer to; lock (gate) to = slots[1 - me.N];
+                Peer to; lock (gate) to = room.P[1 - me.N];
                 if (to != null) Frame(to, 1, acc2);
                 acc2 = new byte[0];
             }
@@ -160,7 +334,7 @@ public class SeaServer
         finally
         {
             ping.Dispose();
-            Peer to; lock (gate) { slots[me.N] = null; to = slots[1 - me.N]; }
+            Peer to; lock (gate) { room.P[me.N] = null; to = room.P[1 - me.N]; if (to == null) rooms.Remove(room); }
             if (to != null) Text(to, "{\"t\":\"peer\",\"on\":false}");
             Console.WriteLine("  Игрок " + (me.N + 1) + " вышел");
         }

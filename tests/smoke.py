@@ -1,6 +1,7 @@
 """Быстрая проверка: игра грузится, бой с ботом доходит до конца, печатает нагрузку на видеокарту.
 pip install playwright && playwright install chromium
-python tests/smoke.py            один бой"""
+python tests/smoke.py            один бой, программная отрисовка
+GPU=1 python tests/smoke.py      то же на видеокарте, быстрее"""
 import asyncio, functools, http.server, os, threading
 from playwright.async_api import async_playwright
 
@@ -24,7 +25,9 @@ PLAY = """async()=>{const s=__s;s.post.render=()=>{};s.oc.reflect=()=>{};s.oc.up
 
 async def main():
     async with async_playwright() as p:
-        b = await p.chromium.launch(args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+        b = await p.chromium.launch(**(
+            {'channel': 'chromium', 'args': ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist']} if os.environ.get('GPU')
+            else {'args': ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']}))
         pg = await b.new_page(viewport={'width': 960, 'height': 540})
         errors = []
         pg.on('pageerror', lambda e: errors.append(str(e)))

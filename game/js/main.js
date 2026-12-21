@@ -9,6 +9,7 @@ import { Post } from './render.js';
 import { init as initAudio, snd, mute, preload, music, vol, setVol } from './audio.js';
 import { Net } from './net.js';
 import { World, MAPS } from './maps.js';
+import { Perf } from './perf.js';
 const $ = (i) => document.getElementById(i),
   R = (a = 1, b = 0) => b + Math.random() * (a - b),
   any = (a) => a[(Math.random() * a.length) | 0],
@@ -37,6 +38,7 @@ const opt = {
   lv: mem.get('lv', 1),
   ars: mem.get('ars', true),
   cine: mem.get('cine', true),
+  fps: mem.get('fps', false),
 };
 const QL = {
   low: [0.62, 0, 2048, 512, 30, 2048],
@@ -175,14 +177,43 @@ async function boot() {
   await bar(1, 'Готово');
   $('boot').classList.add('off');
   ready = true;
+  Perf.init({
+    G3,
+    opt,
+    fleets,
+    get cur() {
+      return cur;
+    },
+    V,
+    FZ,
+    start,
+    toMenu,
+    show,
+    scatter,
+    recheck,
+    camPlace,
+    go,
+    get g() {
+      return g;
+    },
+    fresh() {
+      scale = 1;
+      size();
+    },
+  });
+  Perf.show(opt.fps);
   let last = performance.now();
   const loop = (t) => {
     requestAnimationFrame(loop);
     if (window.__stop) return;
     const raw = (t - last) / 1000;
     last = t;
-    if (!paused) frame(Math.min(0.05, raw));
-    if (raw < 0.25 && !document.hidden) {
+    if (!paused) {
+      Perf.begin(raw);
+      frame(Math.min(0.05, raw));
+      Perf.end();
+    }
+    if (raw < 0.25 && !document.hidden && !Perf.locked) {
       slow = lerp(slow || 0.016, raw, 0.03);
       if (slow > 0.031 && scale > 0.5) {
         scale *= 0.87;
@@ -1760,9 +1791,7 @@ async function start(two, lan) {
 function netEnd(t) {
   if (!g?.net) return;
   toMenu();
-  show('lan');
-  $('ls').textContent = t;
-  $('la').hidden = true;
+  lobby(t);
 }
 async function over(p, sid) {
   const me = !g.bots[p];
@@ -2130,35 +2159,20 @@ function leave() {
   net.close();
   toMenu();
 }
-async function lobby() {
+const lanView = (t, list) => {
   show('lan');
-  $('la').hidden = true;
-  $('lh').hidden = true;
-  $('ls').textContent = 'Проверяю сеть';
-  const i = await Net.info();
-  if ($('lan').hidden) return;
-  if (!i) {
-    $('ls').textContent = 'Чтобы играть по Wi-Fi, запусти игру из архива на своём компе.';
-    $('lh').hidden = false;
-    return;
-  }
-  const here = /^(localhost|127\.)/.test(location.hostname),
-    u = Array.isArray(i.urls) ? i.urls.map(String) : [];
-  $('ls').textContent = 'Подключаюсь';
+  $('ls').textContent = t;
+  $('ls').hidden = !t;
+  $('lg').hidden = $('lj').hidden = $('lc').hidden = !list;
+  $('la').hidden = $('lh').hidden = true;
+};
+const link = () => {
   net.on = (k, why) => {
-    if (k === 'full') {
-      $('ls').textContent = 'Там уже играют двое.';
-      $('la').hidden = true;
-    }
-    if (k === 'role') {
-      $('ls').textContent = 'Жду друга.';
-      $('la').hidden = !u.length;
-      $('la').querySelector('b').textContent = (here ? u : [location.origin]).join('  или  ');
-    }
+    if (k === 'full') lobby('В эту игру уже зашли или её закрыли.');
     if (k === 'peer') {
       round = 0;
       show(null);
-      say('Друг подключился', 2);
+      say(net.n ? 'Ты в игре' : 'Друг подключился', 2);
       snd('win', 0.4);
       paused = false;
       start(false, true);
@@ -2166,14 +2180,69 @@ async function lobby() {
     if (k === 'lost') {
       if (g?.net) {
         const o = g.over;
-        if (o && why !== 'server') {
-          $('ep').textContent = 'Друг вышел из игры.';
-        } else netEnd(why === 'server' ? 'Связь с компом, где запущена игра, пропала.' : 'Друг отключился.');
-      } else if (!$('lan').hidden && why === 'server')
-        $('ls').textContent = 'Связь пропала. Вернись в меню и зайди снова.';
+        if (o && why !== 'server') $('ep').textContent = 'Друг вышел из игры.';
+        else netEnd(why === 'server' ? 'Связь с игрой пропала.' : 'Друг отключился.');
+      } else if (!$('lan').hidden) lobby('Не получилось подключиться. Попробуй ещё раз.');
     }
   };
-  net.open();
+};
+const addr = async () => {
+  const i = await Net.info(),
+    here = /^(localhost|127\.)/.test(location.hostname),
+    u = here ? (Array.isArray(i?.urls) ? i.urls.map(String) : []) : [location.origin];
+  $('la').querySelector('b').textContent = u.join('  или  ');
+  return u.length > 0;
+};
+// Создать игру и ждать второго
+async function hostGame() {
+  lanView('Игра создана. Жду второго игрока.', false);
+  link();
+  net.open({ map: opt.map, w: opt.w });
+  const ok = await addr();
+  if (!$('lan').hidden && $('lg').hidden) $('la').hidden = !ok;
+}
+function joinGame(q) {
+  lanView('Захожу в игру', false);
+  link();
+  net.open({ join: q.id }, q.host);
+}
+// Живой список игр в сети
+let lobbyN = 0;
+async function lobby(msg = '') {
+  const n = ++lobbyN,
+    here = () => n === lobbyN && !$('lan').hidden && !$('lg').hidden;
+  net.close();
+  lanView(msg, true);
+  $('lg').textContent = 'Ищу игры рядом';
+  let old = null;
+  while (here()) {
+    const l = await Net.games();
+    if (!here()) return;
+    if (!l) {
+      lanView('Чтобы играть по Wi-Fi, запусти игру через PLAY.bat.', false);
+      $('lh').hidden = false;
+      return;
+    }
+    const k = JSON.stringify(l);
+    if (k !== old) {
+      old = k;
+      $('lg').textContent = l.length ? '' : 'Пока игр нет. Как только друг создаст игру, она появится здесь.';
+      for (const q of l) {
+        const b = document.createElement('button'),
+          t = document.createElement('small');
+        b.className = 'b two';
+        b.textContent = q.name || 'Игра';
+        t.textContent = `${MAPS[q.map]?.name || 'Случайная карта'}, ${(WEATHER[q.w]?.name || 'случайная погода').toLowerCase()}`;
+        b.append(t);
+        b.onclick = () => {
+          initAudio();
+          joinGame(q);
+        };
+        $('lg').append(b);
+      }
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
 }
 function toMenu() {
   music('menu');
@@ -2257,9 +2326,9 @@ const on = (i, f) =>
 let want = 'solo';
 const setup = (k) => {
   want = k;
-  $('sth').textContent = { solo: 'Против бота', duo: 'С одного устройства', lan: 'Мультиплеер по Wi-Fi' }[k];
+  $('sth').textContent = { solo: 'Против бота', duo: 'С одного устройства', lan: 'Новая игра' }[k];
   $('rbot').hidden = k !== 'solo';
-  $('sgo').textContent = k === 'lan' ? 'Ждать друга' : 'В бой';
+  $('sgo').textContent = k === 'lan' ? 'Создать игру' : 'В бой';
   sync();
   show('setup');
 };
@@ -2267,15 +2336,13 @@ on('playb', () => show('mode'));
 on('optb', () => show('opts'));
 on('mb', () => show('menu'));
 on('ob', () => show('menu'));
-on('sb', () => show('mode'));
+on('sb', () => (want === 'lan' ? lobby() : show('mode')));
 on('solo', () => setup('solo'));
 on('duo', () => setup('duo'));
-on('lan_', async () => {
-  const i = await Net.info();
-  i && /^(localhost|127\.)/.test(location.hostname) ? setup('lan') : lobby();
-});
+on('lan_', () => lobby());
+on('lc', () => setup('lan'));
 on('sgo', () => {
-  if (want === 'lan') lobby();
+  if (want === 'lan') hostGame();
   else {
     show(null);
     start(want === 'duo');
@@ -2338,6 +2405,7 @@ document.querySelectorAll('[data-o]').forEach((b) =>
       opt.ars = v === '1';
       mem.set('ars', opt.ars);
     }
+    if (k === 'fps') setFps(v === '1');
     if (k === 'cine') {
       opt.cine = v === '1';
       mem.set('cine', opt.cine);
@@ -2355,6 +2423,18 @@ document.querySelectorAll('[data-o]').forEach((b) =>
     sync();
   }),
 );
+function setFps(v) {
+  opt.fps = v;
+  mem.set('fps', v);
+  Perf.show(v);
+}
+on('bn', () => Perf.run());
+addEventListener('keydown', (e) => {
+  if (e.code !== 'F3' || !ready) return;
+  e.preventDefault();
+  setFps(!opt.fps);
+  sync();
+});
 function sync() {
   const m = {
     q: opt.q,
@@ -2363,6 +2443,7 @@ function sync() {
     lv: String(opt.lv),
     ars: opt.ars ? '1' : '0',
     cine: opt.cine ? '1' : '0',
+    fps: opt.fps ? '1' : '0',
   };
   document.querySelectorAll('[data-o]').forEach((b) => {
     const [k, v] = b.dataset.o.split(':');
