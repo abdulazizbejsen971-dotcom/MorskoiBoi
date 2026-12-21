@@ -92,6 +92,81 @@ export class B {
     return G;
   }
 }
+// ---------- Один корабль = одна сетка на материал ----------
+// Башни, стволы и антенны остаются отдельными узлами и крутятся как раньше, но рисуются вместе с корпусом:
+// каждая вершина помнит номер своего узла (как кости у персонажа).
+export const tick = { n: 0 }; // номер кадра: матрицы узлов считаем один раз на кадр, а не на каждый проход
+const cache = {}; // у одинаковых кораблей общая геометрия
+function collect(G, mats) {
+  const parts = [],
+    by = new Map();
+  G.traverse((o) => {
+    if (!o.isMesh || !mats.includes(o.material)) return;
+    const node = o.parent === G ? G : o.parent.parent === null ? G : o.parent.parent;
+    if (!parts.includes(node)) parts.push(node);
+    if (!by.has(o.material)) by.set(o.material, []);
+    by.get(o.material).push([o, parts.indexOf(node)]);
+  });
+  return { parts, by };
+}
+function mergeGeo(list) {
+  const n = list.reduce((a, [o]) => a + o.geometry.attributes.position.count, 0),
+    g = new THREE.BufferGeometry(),
+    ix = new Uint8Array(n * 4),
+    w = new Uint8Array(n * 4);
+  for (const [k, s] of [
+    ['position', 3],
+    ['normal', 3],
+    ['uv', 2],
+    ['color', 3],
+  ]) {
+    const a = new Float32Array(n * s);
+    let i = 0;
+    for (const [o] of list) {
+      a.set(o.geometry.attributes[k].array, i);
+      i += o.geometry.attributes[k].array.length;
+    }
+    g.setAttribute(k, new THREE.BufferAttribute(a, s));
+  }
+  let i = 0;
+  for (const [o, b] of list)
+    for (let j = o.geometry.attributes.position.count; j--; i += 4) {
+      ix[i] = b;
+      w[i] = 255;
+    }
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(ix, 4));
+  g.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4, true));
+  return g;
+}
+function bind(G, nodes, geos, mats, ball) {
+  const one = new THREE.Matrix4(),
+    sk = new THREE.Skeleton(
+      nodes,
+      nodes.map(() => one),
+    ),
+    up = sk.update;
+  let last = -1;
+  sk.update = function () {
+    if (last === tick.n) return;
+    last = tick.n;
+    up.call(this);
+  };
+  for (const [k, g] of Object.entries(geos)) {
+    const m = new THREE.SkinnedMesh(g, mats[k]);
+    m.bind(sk, one);
+    m.boundingSphere = ball;
+    m.castShadow = m.receiveShadow = true;
+    m.layers.enable(2);
+    G.add(m);
+  }
+  return sk;
+}
+const place = (a, b) => {
+  a.position.copy(b.position);
+  a.quaternion.copy(b.quaternion);
+  a.scale.copy(b.scale);
+  return a;
+};
 export function materials(team) {
   const t = TEAM[team],
     cut = { value: new THREE.Vector2(0, 0) },
@@ -683,38 +758,69 @@ export function makeShip(n, team) {
     b.box('steel', '#8a3a2c', 0.22 + n * 0.05, C.D * 0.75, C.L * 0.045, 0, -C.D * 0.5, st + C.L * 0.045);
   }
   G.add(b.mesh(mt));
+  const { parts, by } = collect(G, Object.values(mt)),
+    geos = (cache[n] ??= Object.fromEntries([...by].map(([m, l]) => [m.name, mergeGeo(l)]))),
+    ball = new THREE.Sphere(new THREE.Vector3(0, 4, 0), C.L * 0.62 + 10);
+  // отдельные детали башен нужны, только когда башню срывает взрывом
+  const solo = new Map();
+  for (const l of by.values())
+    for (const [o, i] of l) {
+      if (!solo.has(parts[i])) solo.set(parts[i], []);
+      solo.get(parts[i]).push(o);
+    }
+  for (const l of by.values()) for (const [o] of l) o.removeFromParent();
+  G.children.concat(...parts.map((p) => p.children)).forEach((o) => {
+    if (o.isGroup && !o.children.length && !parts.includes(o)) o.removeFromParent();
+  });
+  bind(G, parts, geos, mt, ball);
   G.traverse((o) => {
     o.layers.enable(2);
   });
   tur.forEach((t) => (t.userData.pos = t.position.clone()));
+  // башня отдельным предметом, в той же позе
+  const loose = (t, mats) => {
+    const make = (q) => {
+      const r = place(new THREE.Group(), q);
+      for (const o of solo.get(q) || []) {
+        const m = new THREE.Mesh(o.geometry, mats[o.material.name]);
+        m.material.side = THREE.DoubleSide;
+        m.castShadow = m.receiveShadow = true;
+        r.add(m);
+      }
+      return r;
+    };
+    const r = make(t);
+    for (const b of t.userData.br) r.add(make(b));
+    r.traverse((o) => o.layers.enable(2));
+    return r;
+  };
   // вторая половина для разлома: те же детали, но свои материалы
   const half = () => {
     const m2 = materials(team),
-      ud = new Map();
-    G.traverse((o) => {
-      ud.set(o, o.userData);
-      o.userData = {};
-    });
-    const H = G.clone(true);
-    ud.forEach((u, o) => (o.userData = u));
-    const mp = new Map(
-      Object.entries(mt)
-        .filter(([, m]) => m.isMaterial)
-        .map(([k, m]) => [m, m2.M[k]]),
+      map = new Map(),
+      copy = (q) => {
+        const r = place(new THREE.Group(), q);
+        map.set(q, r);
+        for (const c of q.children) if (!c.isMesh) r.add(copy(c));
+        return r;
+      },
+      H = copy(G);
+    for (const m of Object.values(m2.M)) if (m.isMaterial) m.side = THREE.DoubleSide;
+    const s2 = bind(
+      H,
+      parts.map((p) => map.get(p)),
+      geos,
+      m2.M,
+      ball,
     );
-    H.traverse((o) => {
-      if (o.isMesh && mp.has(o.material)) {
-        o.material = mp.get(o.material);
-        o.material.side = THREE.DoubleSide;
-      }
-    });
     m2.burn.value.forEach((b, i) => b.copy(ms.burn.value[i]));
-    return { H, ms: m2 };
+    return { H, ms: m2, map, free: () => s2.dispose() };
   };
   return {
     G,
     ms,
     half,
+    loose,
     fresh: () => materials(team),
     flag: f,
     tur,

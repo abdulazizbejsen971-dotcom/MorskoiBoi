@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Sky, WEATHER } from './sky.js';
 import { Ocean, CELL, FZ } from './ocean.js';
 import { bake } from './tex.js';
-import { makeShip, makePlane, setTex, lamp, CLASS } from './ships.js';
+import { makeShip, makePlane, setTex, lamp, CLASS, tick } from './ships.js';
 import { initShells, shellMesh, bombMesh, torpMesh } from './shells.js';
 import { FX } from './fx.js';
 import { Post } from './render.js';
@@ -169,6 +169,7 @@ async function boot() {
       h.ms.cut.value.set(0, 1);
       h.H.visible = true;
       h.H.position.set(20, -30, 140);
+      h.H.add(fleets[t][0].m.loose(fleets[t][0].m.tur[0], fleets[t][0].m.fresh().M));
       scene.add(h.H);
       return h.H;
     });
@@ -607,9 +608,6 @@ function wreck(s) {
     const h = (s.half = s.m.half());
     h.ms.cut.value.set(s.cutZ, 1);
     s.m.ms.cut.value.set(s.cutZ, -1);
-    h.H.traverse((o) => {
-      if (o.isMesh && o.geometry === s.m.flag.geometry) o.visible = false;
-    });
     for (const m of Object.values(s.m.ms.M))
       if (m.isMaterial && m.side !== THREE.DoubleSide) {
         m.side = THREE.DoubleSide;
@@ -621,6 +619,7 @@ function wreck(s) {
 function mend(s) {
   if (s.half) {
     scene.remove(s.half.H);
+    s.half.free();
     Object.values(s.half.ms.M).forEach((m) => m.dispose?.());
     s.half = null;
   }
@@ -634,19 +633,16 @@ function toss(s) {
   const t = s.m.tur.find((q) => !q.userData.sec && q.position.z > s.cutZ),
     H = s.half.H;
   if (!t) return;
-  const i = s.m.G.children.indexOf(t),
-    c = H.children[i];
-  if (!c) return;
+  const fm = s.m.fresh(),
+    c = s.m.loose(t, fm.M),
+    was = s.half.map.get(t);
+  c.position.copy(was.position);
+  c.quaternion.copy(was.quaternion);
+  H.add(c);
+  was.scale.setScalar(1e-5); // на корпусе её больше нет
   H.updateMatrixWorld();
   c.updateMatrix();
-  const L = c.matrix.clone(),
-    fm = s.m.fresh();
-  c.traverse((o) => {
-    if (o.isMesh && fm.M[o.material.name]) {
-      o.material = fm.M[o.material.name];
-      o.material.side = THREE.DoubleSide;
-    }
-  });
+  const L = c.matrix.clone();
   fm.burn.value[0].set(c.position.x, c.position.y, c.position.z - 1.5, 2.6);
   scene.attach(c);
   loose.push({ L, fm, o: c, v: V(R(9, -9), R(34, 27), R(9, -9)), w: V(R(4, -4), R(3, -3), R(4, -4)), t: 0, s });
@@ -751,6 +747,7 @@ function frame(dt0) {
     on = oc.u.gOn.value;
   on.x = lerp(on.x, A[0] * (g?.cine ? 0.13 : 1) * gt, cl(dt0 * 4));
   on.y = lerp(on.y, A[1] * (g?.cine ? 0.13 : 1) * gt, cl(dt0 * 4));
+  tick.n++;
   oc.reflect(scene, cam, post.w, post.h);
   G3.shadowMap.needsUpdate = true;
   const f = post.fin.uniforms;
